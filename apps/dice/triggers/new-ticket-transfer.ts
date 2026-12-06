@@ -8,6 +8,7 @@ export default sinceTrigger<{ eventId?: string; fields?: string[] }>({
   key: "new-ticket-transfer",
   title: "New Ticket Transfer",
   description: "The run gets each newly recorded DICE ticket transfer.",
+  resolveFields: transfersList.resolveFields,
   params: [{
     key: "eventId",
     label: "Event ID",

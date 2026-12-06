@@ -8,6 +8,7 @@ export default sinceTrigger<{ eventId?: string; fields?: string[] }>({
   key: "new-order",
   title: "New Order",
   description: "The run gets each newly purchased DICE order.",
+  resolveFields: ordersList.resolveFields,
   params: [{
     key: "eventId",
     label: "Event ID",

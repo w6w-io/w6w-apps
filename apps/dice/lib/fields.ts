@@ -1,5 +1,6 @@
-import type { Param } from "@w6w/types";
-import { type FieldDef, type ObjectType, SCHEMA } from "./schema.ts";
+import type { HookContext, Param, ResolveFieldsHook, ResolveFieldsOutput } from "@w6w/types";
+import { type FieldDef, type ObjectType, SCHEMA, type Schema } from "./schema.ts";
+import { liveSchema } from "./live-schema.ts";
 
 /**
  * Caller-chosen GraphQL selections. A caller writes the fields they want as a selection set
@@ -77,7 +78,7 @@ function describeType(typeName: string, type: ObjectType): string {
 class Parser {
   private pos = 0;
   private fieldCount = 0;
-  constructor(private readonly tokens: Token[]) {}
+  constructor(private readonly tokens: Token[], private readonly schema: Schema) {}
 
   private peek(): Token | undefined {
     return this.tokens[this.pos];
@@ -102,7 +103,7 @@ class Parser {
   /** Parse every field until `}` (nested) or the end of input (top level). */
   selection(typeName: string, depth: number, path: string): Selection {
     if (depth > MAX_DEPTH) throw new Error(`Fields: nested deeper than ${MAX_DEPTH} levels.`);
-    const type = SCHEMA.get(typeName)!;
+    const type = this.schema.get(typeName)!;
     const selection: Selection = new Map();
     while (this.peek() && !this.isPunct("}")) {
       const field = this.field(typeName, type, depth, path);
@@ -137,7 +138,7 @@ class Parser {
       if (this.isPunct("{")) throw new Error(`Fields: ${where} is a value and has no subfields.`);
       return { name, args };
     }
-    const childType = SCHEMA.get(def.type)!;
+    const childType = this.schema.get(def.type)!;
     if (!this.isPunct("{")) {
       throw new Error(
         `Fields: ${where} is an object; choose its fields, e.g. ${name} { … }. ` +
@@ -230,9 +231,9 @@ function print(selection: Selection): string {
   ).join(" ");
 }
 
-function parse(typeName: string, source: string): Selection {
+function parse(typeName: string, source: string, schema: Schema = SCHEMA): Selection {
   if (source.length > MAX_LENGTH) throw new Error(`Fields: longer than ${MAX_LENGTH} characters.`);
-  const parser = new Parser(tokenize(source));
+  const parser = new Parser(tokenize(source), schema);
   const selection = parser.selection(typeName, 1, "");
   parser.done();
   return selection;
@@ -261,6 +262,7 @@ const NAMES: Record<string, string> = {
   venues: "Venues (location)",
   holder: "Ticket holder",
   fan: "Buyer",
+  code: "Barcode",
 };
 
 function humanize(name: string): string {
@@ -271,15 +273,10 @@ function humanize(name: string): string {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-const isLeafType = (type: string) => [...SCHEMA.get(type)!.values()].every((d) => !d.type);
-
-/**
- * The pickable field paths of `typeName`: its own values, every value of each related record
- * (one level), and of small records inside those (a fan, seat, price tier, address…). Each
- * related record also gets a `name.*` "all fields" entry. Paths already in `defaults` are left
- * out, since they are always returned. Paginated lists are reachable only through Custom fields.
+/** Searchable paths through related records, bounded to four parts and without cycles.
+ * Connections and fields requiring arguments stay available through Custom fields.
  */
-export function fieldOptions(typeName: string, defaults: string) {
+export function fieldOptions(typeName: string, defaults = "", schema: Schema = SCHEMA) {
   const have = new Set<string>();
   const walk = (selection: Selection, prefix: string) => {
     for (const node of selection.values()) {
@@ -288,23 +285,28 @@ export function fieldOptions(typeName: string, defaults: string) {
       else have.add(path);
     }
   };
-  walk(parse(typeName, defaults), "");
-  const options: { value: string; label: string }[] = [];
+  walk(parse(typeName, defaults, schema), "");
+  const options: { value: string; label: string; description?: string }[] = [];
   const visit = (type: string, prefix: string, label: string, depth: number, seen: string[]) => {
-    for (const [name, def] of SCHEMA.get(type)!) {
+    for (const [name, def] of schema.get(type)!) {
+      if (options.length >= 2000) return;
       const path = prefix + name;
       const text = label + humanize(name);
+      if (def.requiredArgs?.length) continue;
       if (!def.type) {
-        if (!have.has(path)) options.push({ value: path, label: text });
+        if (!have.has(path)) {
+          options.push({ value: path, label: text, description: def.description });
+        }
         continue;
       }
-      if (def.args.length || seen.includes(def.type)) continue;
-      if (depth > 0 && !isLeafType(def.type)) continue;
-      if (depth > 1) continue;
+      if (def.type.endsWith("Connection") || seen.includes(def.type) || depth >= 3) continue;
       const before = options.length;
       visit(def.type, `${path}.`, `${text} › `, depth + 1, [...seen, def.type]);
-      if (options.length - before > 1) {
-        options.splice(before, 0, { value: `${path}.*`, label: `${text} › all fields` });
+      const scalarCount = [...schema.get(def.type)!].filter(([, d]) =>
+        !d.type && !d.requiredArgs?.length
+      ).length;
+      if (options.length - before > 1 && scalarCount > 1 && options.length < 2000) {
+        options.splice(before, 0, { value: `${path}.*`, label: `${text} › all basic fields` });
       }
     }
   };
@@ -312,8 +314,32 @@ export function fieldOptions(typeName: string, defaults: string) {
   return options;
 }
 
+/** The editor caches these options for the form session, separately from action execution. */
+export function fieldResolver(typeName: string): ResolveFieldsHook {
+  return async (input, ctx): Promise<ResolveFieldsOutput> => {
+    if (!input.fields.includes("fields")) return { fields: {} };
+    let schema = SCHEMA;
+    let fallback = false;
+    try {
+      schema = await liveSchema(ctx);
+      if (!schema.has(typeName)) throw new Error("DICE did not expose the requested record type.");
+    } catch {
+      schema = SCHEMA;
+      fallback = true;
+      ctx.log("warn", "Live DICE field discovery is unavailable; using the bundled field list.");
+    }
+    const options = fieldOptions(typeName, "", schema);
+    if (fallback) {
+      for (const option of options) {
+        option.description = "From the bundled DICE schema; live discovery is unavailable.";
+      }
+    }
+    return { fields: { fields: { options } } };
+  };
+}
+
 /** Picked paths (`venues.city`, `images.*`) as a GraphQL selection, checked by `parse` later. */
-function pathsToSelection(typeName: string, paths: unknown[]): string {
+function pathsToSelection(typeName: string, paths: unknown[], schema: Schema): string {
   const tree = new Map<string, unknown>();
   for (const raw of paths) {
     if (typeof raw !== "string" || !/^\w+(\.\w+)*(\.\*)?$/.test(raw.trim())) {
@@ -324,15 +350,23 @@ function pathsToSelection(typeName: string, paths: unknown[]): string {
     const parts = raw.trim().split(".");
     for (const [i, part] of parts.entries()) {
       if (part === "*") {
-        for (const [name, def] of SCHEMA.get(type!)!) if (!def.type) level.set(name, null);
+        for (const [name, def] of schema.get(type!)!) {
+          if (!def.type && !def.requiredArgs?.length) level.set(name, null);
+        }
         break;
       }
-      const def: FieldDef | undefined = type ? SCHEMA.get(type)!.get(part) : undefined;
+      const def: FieldDef | undefined = type ? schema.get(type)!.get(part) : undefined;
       if (!def) {
         throw new Error(
           `fields: ${type} has no field "${part}" (in ${raw}). ` +
-            describeType(type!, SCHEMA.get(type!)!),
+            describeType(type!, schema.get(type!)!),
         );
+      }
+      if (def.requiredArgs?.length) {
+        throw new Error(`fields: ${raw} requires arguments; use Custom fields.`);
+      }
+      if (!def.type && i !== parts.length - 1) {
+        throw new Error(`fields: ${part} is a value and has no subfields.`);
       }
       if (i === parts.length - 1 && def.type) {
         throw new Error(`fields: ${raw} is a record; pick ${raw}.* or one of its fields.`);
@@ -352,10 +386,10 @@ function pathsToSelection(typeName: string, paths: unknown[]): string {
 }
 
 /** The caller's chosen fields (picked paths plus custom GraphQL) as one selection text. */
-function chosenText(typeName: string, input: FieldsInput): string {
+function chosenText(typeName: string, input: FieldsInput, schema: Schema): string {
   const parts: string[] = [];
   const fields = input.fields;
-  if (Array.isArray(fields)) parts.push(pathsToSelection(typeName, fields));
+  if (Array.isArray(fields)) parts.push(pathsToSelection(typeName, fields, schema));
   else if (typeof fields === "string") parts.push(fields); // GraphQL text (0.4.0 form)
   else if (fields !== undefined && fields !== null) {
     throw new Error("fields must be a list of field paths.");
@@ -387,53 +421,85 @@ export function hasChosenFields(input: FieldsInput): boolean {
  * paths and custom GraphQL), or only the caller's fields when `onlyFields` is true. Throws a
  * caller-readable error on anything the schema does not have.
  */
-export function selectFields(typeName: string, defaults: string, input: FieldsInput): string {
-  if (!SCHEMA.has(typeName)) throw new Error(`Unknown DICE type ${typeName}.`);
+export function selectFields(
+  typeName: string,
+  defaults: string,
+  input: FieldsInput,
+  schema: Schema = SCHEMA,
+): string {
+  if (!schema.has(typeName)) throw new Error(`Unknown DICE type ${typeName}.`);
   if (input.onlyFields !== undefined && typeof input.onlyFields !== "boolean") {
     throw new Error("onlyFields must be a boolean.");
   }
-  const chosen = parse(typeName, chosenText(typeName, input));
+  const chosen = parse(typeName, chosenText(typeName, input, schema), schema);
   if (input.onlyFields === true) {
-    if (!chosen.size) throw new Error("Pick at least one field when Only these fields is on.");
+    if (!chosen.size) throw new Error("Pick at least one field when Only selected fields is on.");
     return print(chosen);
   }
-  const selection = parse(typeName, defaults);
+  const selection = parse(typeName, defaults, schema);
   merge(selection, chosen, "");
   return print(selection);
 }
 
-/** What each record always returns, for the Extra fields hint. */
-function defaultsSummary(typeName: string, defaults: string): string {
-  return [...parse(typeName, defaults).values()].map((n) => {
-    const text = humanize(n.name);
-    return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
-  }).join(", ");
+/** Discover schema at execution only for new fields or wildcard selections. Known selections
+ * keep the existing single-request behavior; schema metadata is never shared between connections.
+ */
+export async function selectFieldsForRequest(
+  typeName: string,
+  defaults: string,
+  input: FieldsInput,
+  ctx: HookContext,
+): Promise<string> {
+  let original: unknown;
+  let selection: string | undefined;
+  try {
+    selection = selectFields(typeName, defaults, input);
+  } catch (error) {
+    if (!(error instanceof Error) || !/has no field/.test(error.message)) throw error;
+    original = error;
+  }
+  const wildcard = Array.isArray(input.fields) &&
+    input.fields.some((p) => typeof p === "string" && p.endsWith(".*"));
+  if (selection !== undefined && !wildcard) return selection;
+  let schema: Schema;
+  try {
+    schema = await liveSchema(ctx);
+  } catch {
+    if (original) throw original;
+    ctx.log(
+      "warn",
+      "Live DICE field discovery is unavailable; expanding fields from the bundled schema.",
+    );
+    return selection!;
+  }
+  return selectFields(typeName, defaults, input, schema);
 }
 
-/**
- * The field params every field-selectable action adds: a picker of field paths, then (advanced)
- * custom GraphQL for anything the picker does not list, and the switch that drops the defaults.
- */
+/** Field paths are loaded from DICE when the editor opens the picker. */
 export function fieldParams(
   typeName: string,
   defaults: string,
   example: string,
 ): Param[] {
-  const noun = typeName.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  const options = fieldOptions(typeName, defaults);
-  const picker: Param[] = options.length
-    ? [{
-      key: "fields",
-      label: "Extra fields",
-      type: "multiselect",
-      placeholder: "Add a field…",
-      options,
-      hint: `Add more details to each ${noun}. Always included: ` +
-        `${defaultsSummary(typeName, defaults)}.`,
-    }]
-    : [];
+  const defaultNames = [...parse(typeName, defaults).keys()].map(humanize).join(", ");
   return [
-    ...picker,
+    {
+      key: "fields",
+      label: "Fields to include",
+      type: "multiselect",
+      placeholder: "Choose fields…",
+      options: { source: "resolveFields", searchable: true, cache: "session" },
+      hint: `Leave empty for the default fields: ${defaultNames}. ` +
+        "Loaded from DICE's schema; uses the bundled field list if discovery is unavailable.",
+    },
+    {
+      key: "onlyFields",
+      label: "Only selected fields",
+      type: "boolean",
+      default: false,
+      hint:
+        "Return exactly the fields selected above. When off, add your selection to the default fields.",
+    },
     {
       key: "customFields",
       label: "Custom fields (GraphQL)",
@@ -441,17 +507,7 @@ export function fieldParams(
       ui: "code:graphql",
       advanced: true,
       placeholder: example,
-      hint: (options.length ? "For fields Extra fields does not list, written" : "Extra fields,") +
-        ` the GraphQL way, e.g. ${example}`,
-    },
-    {
-      key: "onlyFields",
-      label: "Only these fields",
-      type: "boolean",
-      default: false,
-      advanced: true,
-      hint: "Return only the fields you chose, without the ones always included. " +
-        "Use it when your DICE token cannot read one of those.",
+      hint: `For fields that require arguments or deeper nesting, e.g. ${example}`,
     },
   ];
 }
