@@ -23,6 +23,7 @@ export interface SinceSpec<P> {
   title: string;
   description: string;
   params?: TriggerDefinition["params"];
+  resolveFields?: TriggerDefinition["resolveFields"];
   output: NonNullable<TriggerDefinition["output"]>;
   sample: unknown;
   /**
@@ -48,6 +49,7 @@ export function sinceTrigger<P = Record<string, unknown>>(spec: SinceSpec<P>): T
     title: spec.title,
     description: spec.description,
     params: spec.params ?? [],
+    resolveFields: spec.resolveFields,
     output: spec.output,
     sample: spec.sample,
     minIntervalMs: 300_000,

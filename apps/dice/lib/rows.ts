@@ -1,6 +1,6 @@
 import type { ActionDefinition } from "@w6w/types";
 import { isObject, objectInput, query, requiredString } from "./client.ts";
-import { fieldParams, selectFields, withFieldsHint } from "./fields.ts";
+import { fieldParams, fieldResolver, selectFieldsForRequest, withFieldsHint } from "./fields.ts";
 import { applyFilters, type Filter } from "./filters.ts";
 import { declaredVariables, overrideParam, readOverride } from "./override.ts";
 
@@ -89,6 +89,7 @@ export function listAction(spec: ListSpec): ActionDefinition<Record<string, unkn
     type: "search",
     description:
       "Fetch one page of DICE partner records. Pass page.nextCursor as After to continue.",
+    resolveFields: fieldResolver(spec.nodeType),
     params: [
       ...filters.map((f) => f.param),
       ...fieldParams(spec.nodeType, spec.fields, spec.fieldsExample),
@@ -132,8 +133,10 @@ export function listAction(spec: ListSpec): ActionDefinition<Record<string, unkn
         throw new Error("first must be an integer from 1 to 500.");
       }
       const override = readOverride(input);
-      const fields = override ? "" : selectFields(spec.nodeType, spec.fields, input);
       const where = applyFilters({ ...objectInput(input.where, "where") }, filters, input);
+      const fields = override
+        ? ""
+        : await selectFieldsForRequest(spec.nodeType, spec.fields, input, ctx);
       const variables: Record<string, unknown> = { first };
       if (input.after !== undefined && input.after !== "") {
         variables.after = requiredString(input.after, "after");

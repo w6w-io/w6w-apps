@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ActionDefinition } from "@w6w/types";
-import { selectFields } from "../../lib/fields.ts";
+import { fieldOptions, selectFields } from "../../lib/fields.ts";
 import { SCHEMA } from "../../lib/schema.ts";
 import eventGet from "../../actions/event-get.ts";
 import eventsList from "../../actions/events-list.ts";
@@ -13,7 +13,7 @@ import ticketTransfersList from "../../actions/ticket-transfers-list.ts";
 import ticketsList from "../../actions/tickets-list.ts";
 import newOrder from "../../triggers/new-order.ts";
 import { mockCtx, normalizeGql } from "../_helpers.ts";
-import { connection } from "../fixtures.ts";
+import { connection, schemaResponse } from "../fixtures.ts";
 
 const LISTS: Array<[ActionDefinition, string]> = [
   [eventsList as ActionDefinition, "events"],
@@ -26,9 +26,14 @@ const LISTS: Array<[ActionDefinition, string]> = [
 ];
 
 async function listQuery(action: ActionDefinition, resource: string, input = {}) {
-  const { ctx, calls } = mockCtx([{ body: { data: { viewer: { [resource]: connection } } } }]);
+  const wildcard = "fields" in input && Array.isArray(input.fields) &&
+    input.fields.some((p: string) => p.endsWith(".*"));
+  const { ctx, calls } = mockCtx([
+    ...(wildcard ? [{ body: schemaResponse }] : []),
+    { body: { data: { viewer: { [resource]: connection } } } },
+  ]);
   await action.execute(input, ctx);
-  return normalizeGql(JSON.parse(calls[0].body!).query);
+  return normalizeGql(JSON.parse(calls.at(-1)!.body!).query);
 }
 
 test("fields: every schema reference resolves to a declared type", () => {
@@ -60,11 +65,11 @@ test("fields: events-list adds flyer images, venues and lineup to the defaults",
 
 test("fields: a field already in the defaults merges its subfields", async () => {
   const query = await listQuery(ordersList as ActionDefinition, "orders", {
-    fields: "event { venues { city } images { url } } fan { email }",
+    fields: "event { venues { city } images { url } } fan { dob }",
   });
   assert.match(
     query,
-    /event \{ id name currency venues \{ city \} images \{ url \} \} fan \{ email \}/,
+    /event \{ id name currency venues \{ city \} images \{ url \} \} fan \{ id firstName lastName email phoneNumber optInPartners dob \}/,
   );
 });
 
@@ -150,52 +155,59 @@ test("fields: GraphQL comments and __typename are accepted", () => {
 test("fields: invalid fields fail before any request", async () => {
   const { ctx, calls } = mockCtx();
   await assert.rejects(
-    async () => await eventsList.execute({ fields: "flyer" }, ctx),
-    /no field "flyer"/,
+    async () => await eventsList.execute({ fields: "id; name" }, ctx),
+    /unexpected character/,
   );
   await assert.rejects(async () => await eventGet.execute({ id: "e", fields: "$x" }, ctx), /\$/);
   assert.equal(calls.length, 0);
 });
 
-test("picker: events offer plain-language paths, grouped, without the defaults", () => {
+test("picker: events offer searchable dynamic paths including default fields", () => {
   const options = eventsList.params!.find((p) => p.key === "fields")!;
   assert.equal(options.type, "multiselect");
-  const list = options.options as { value: string; label: string }[];
+  assert.deepEqual(options.options, {
+    source: "resolveFields",
+    searchable: true,
+    cache: "session",
+  });
+  assert.equal(options.label, "Fields to include");
+  const list = fieldOptions("Event");
   const byValue = new Map(list.map((o) => [o.value, o.label]));
   assert.equal(byValue.get("images.url"), "Images (flyer) › URL");
-  assert.equal(byValue.get("images.*"), "Images (flyer) › all fields");
+  assert.equal(byValue.get("images.*"), "Images (flyer) › all basic fields");
   assert.equal(byValue.get("venues.displayedAddress"), "Venues (location) › Displayed address");
-  assert.equal(byValue.get("venues.*"), "Venues (location) › all fields");
+  assert.equal(byValue.get("venues.*"), "Venues (location) › all basic fields");
   assert.equal(byValue.get("artists.name"), "Artists (lineup) › Name");
   assert.equal(byValue.get("description"), "Description");
-  assert.ok(!byValue.has("name") && !byValue.has("id"), "defaults are always returned");
+  assert.ok(byValue.has("name") && byValue.has("id"), "defaults can be selected individually");
   assert.ok(!byValue.has("artists.*"), "a one-field record needs no all-fields entry");
   assert.ok(![...byValue.keys()].some((v) => v.startsWith("tickets")), "no paginated lists");
-  assert.match(
-    options.hint!,
-    /Add more details to each event\. Always included: ID, name, state, start time, end time, updated at, currency, URL\./,
-  );
-  assert.ok(list.length < 120, `${list.length} options`);
+  assert.match(options.hint!, /Loaded from DICE's schema/);
+  assert.ok(list.length < 2000, `${list.length} options`);
 });
 
-test("picker: orders reach small records two levels down, not big ones", () => {
-  const list = ordersList.params!.find((p) => p.key === "fields")!.options as { value: string }[];
+test("picker: orders include customer, barcodes and nested ticket and venue details", () => {
+  const list = fieldOptions("Order");
   const values = new Set(list.map((o) => o.value));
   for (
-    const v of ["fan.email", "tickets.seat.name", "tickets.priceTier.price", "event.venues.city"]
+    const v of [
+      "fan.dob",
+      "tickets.seat.name",
+      "tickets.priceTier.price",
+      "event.venues.city",
+      "tickets.ticketType.name",
+    ]
   ) {
-    assert.equal(values.has(v), v !== "event.venues.city", v);
+    assert.ok(values.has(v), v);
   }
-  assert.ok(!values.has("event.name"), "a default subfield is not offered again");
+  assert.ok(values.has("event.name"), "a default subfield can be selected");
+  assert.ok(values.has("fan.email"), "buyer email can be selected");
+  assert.ok(values.has("tickets.code"), "ticket barcodes can be selected");
   assert.ok(values.has("event.description"));
   for (const action of LISTS.map(([a]) => a)) {
     const picker = action.params!.find((p) => p.key === "fields");
-    if (action.key === "genre-types-list") {
-      assert.equal(picker, undefined, "nothing to pick beyond id and name");
-      continue;
-    }
-    const n = (picker!.options as unknown[]).length;
-    assert.ok(n > 0 && n < 120, `${action.key}: ${n} options`);
+    assert.equal((picker!.options as { source: string }).source, "resolveFields", action.key);
+    assert.ok(action.resolveFields, action.key);
   }
 });
 
@@ -213,7 +225,12 @@ test("picker: picked paths become one merged selection", async () => {
   });
   assert.match(
     merged,
-    /event \{ id name currency description \} fan \{ email \} tickets \{ seat \{ name \} ticketType \{ name \} \}/,
+    /event \{ id name currency description \} fan \{ id firstName lastName email phoneNumber optInPartners \}/,
+  );
+  assert.match(merged, /ticketType \{ id name \}/);
+  assert.match(
+    merged,
+    /holder \{ id firstName lastName email phoneNumber optInPartners \} seat \{ name \}/,
   );
 });
 
@@ -233,7 +250,7 @@ test("picker: unknown or incomplete paths fail with the fields that exist", () =
 });
 
 test("fields: the new-order trigger forwards its fields to the order list", async () => {
-  const input = { params: { fields: ["fan.email"] }, subscriptionId: "sub-1" };
+  const input = { params: { fields: ["fan.dob"] }, subscriptionId: "sub-1" };
   const empty = {
     totalCount: 0,
     pageInfo: { hasNextPage: false, endCursor: null },
@@ -243,7 +260,10 @@ test("fields: the new-order trigger forwards its fields to the order list", asyn
   // The seed check reads nothing; the second check reads one page.
   const seeded = await newOrder.poll!({ ...input, state: {} }, ctx);
   await newOrder.poll!({ ...input, state: seeded.nextState }, ctx);
-  assert.match(JSON.parse(calls[0].body!).query, /event \{ id name currency \} fan \{ email \}/);
+  assert.match(
+    JSON.parse(calls[0].body!).query,
+    /fan \{ id firstName lastName email phoneNumber optInPartners dob \}/,
+  );
 });
 
 test("fields: a DICE 500 after a custom selection says the fields are the likely cause", async () => {

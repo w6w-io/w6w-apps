@@ -70,9 +70,12 @@ export interface FieldDef {
   /** Object type name, or null for a scalar/enum leaf. */
   type: string | null;
   args: string[];
+  requiredArgs?: string[];
+  description?: string;
 }
 
 export type ObjectType = Map<string, FieldDef>;
+export type Schema = Map<string, ObjectType>;
 
 function parseType(spec: string): ObjectType {
   const fields: ObjectType = new Map();

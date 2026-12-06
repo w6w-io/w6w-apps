@@ -135,6 +135,20 @@ export const eventFilter = idFilter(
   "DICE GraphQL event ID (not the public event URL).",
 );
 
+/** Multiple events supplied directly or mapped as an array from another workflow step. */
+export const eventIdsFilter: Filter = {
+  key: "eventIds",
+  field: "eventId",
+  param: {
+    key: "eventIds",
+    label: "Event IDs",
+    type: "array",
+    item: { type: "string", placeholder: "DICE GraphQL event ID" },
+    hint: "Add event IDs or map an array of IDs from another step. Leave empty for all events.",
+  },
+  build: (value) => ids(value, "eventIds"),
+};
+
 /** Records by their own GraphQL ID. */
 export const idsFilter = idFilter("ids", "id", "Record IDs", "Only these DICE IDs.", true);
 

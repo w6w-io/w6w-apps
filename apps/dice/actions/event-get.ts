@@ -1,6 +1,11 @@
 import type { ActionDefinition } from "@w6w/types";
 import { isObject, query, requiredString } from "../lib/client.ts";
-import { fieldParams, selectFields, withFieldsHint } from "../lib/fields.ts";
+import {
+  fieldParams,
+  fieldResolver,
+  selectFieldsForRequest,
+  withFieldsHint,
+} from "../lib/fields.ts";
 import { declaredVariables, overrideParam, readOverride } from "../lib/override.ts";
 import { TICKET_TYPE_FIELDS } from "../lib/ticket-types.ts";
 
@@ -21,6 +26,7 @@ const action: ActionDefinition = {
   key: "event-get",
   type: "read",
   resource: "events",
+  resolveFields: fieldResolver("Event"),
   title: "Get event",
   description:
     "Read a DICE event by its GraphQL ID, including venues, ticket pools and every ticket type " +
@@ -43,7 +49,8 @@ const action: ActionDefinition = {
   async execute(input, ctx) {
     const id = requiredString(input.id, "id");
     const override = readOverride(input);
-    const document = override ?? eventDocument(selectFields("Event", DEFAULT_FIELDS, input));
+    const document = override ??
+      eventDocument(await selectFieldsForRequest("Event", DEFAULT_FIELDS, input, ctx));
     const variables = override ? declaredVariables(override, { id }) : { id };
     const data = await withFieldsHint(input, () => query(ctx, document, variables));
     const node = data.node;

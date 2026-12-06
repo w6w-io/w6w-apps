@@ -18,11 +18,11 @@ that same sign function before sending its probe. Actions use the runtime's sign
 | Action | Result and purpose |
 | --- | --- |
 | `viewer-get` | Authenticated partner ID and name. |
-| `events-list` | One page of event metadata, filtered by start, end, update, on-sale and off-sale dates, state and IDs. Add flyer images, venues, lineup and more with **Extra fields**. |
-| `event-get` | One event by GraphQL ID, including artists, venues, ticket pools, and every ticket type with prices and price tiers; **Extra fields** adds more. |
+| `events-list` | One page of event metadata, filtered by start, end, update, on-sale and off-sale dates, state and IDs. Add flyer images, venues, lineup and more with **Fields to include**. |
+| `event-get` | One event by GraphQL ID, including artists, venues, ticket pools, and every ticket type with prices and price tiers; **Fields to include** adds more. |
 | `ticket-types-list` | Every ticket type of one event in full (price, face value, door price, allocation, price tiers, pool) with sold, returned, net sold and remaining counts. |
 | `tickets-list` | Ticket-holder records, barcode, amounts, claim time, and ticket type; filter by event, ticket type, claim allowed, fan phone number or secure token, and IDs. |
-| `orders-list` | Order amounts, purchase time, quantity, channel, and event; filter by event, purchase date range, and IDs. |
+| `orders-list` | Buyer, purchased tickets with barcodes and holders, order/ticket amounts and fees, promotions, purchase time, quantity, channel, and event; filter by event, purchase date range, and IDs. |
 | `returns-list` | Returns and related ticket/order IDs; filter by event, return date range, and IDs. |
 | `extras-list` | Purchased extras and product/ticket metadata; filter by event, product, separate access barcode, and IDs. |
 | `ticket-transfers-list` | Transfer timestamps and related ticket/order IDs; filter by event, transfer date range, and IDs. |
@@ -32,11 +32,18 @@ that same sign function before sending its probe. Actions use the runtime's sign
 **Restricted access:** DICE marks many fields as restricted, including event names/dates,
 ticket barcodes, holders, ticket types, and some financial details. The ticket-holder action
 intentionally selects holder names, email, and partner opt-in status for attendance and reporting.
-It requires permission to those fields. The order and extra list defaults avoid buyer/holder
-personal data. Use the native query action to request a narrower selection for a restricted token.
+It requires permission to those fields. Order list defaults also include buyer and ticket-holder
+contact details and barcodes. Extra list defaults omit buyer/holder contact details. Use **Only selected fields** with a smaller selection, or the native query action, for a restricted token.
 A permission error fails the action; it is never reported as an empty list or a complete partial
 financial/attendance result. DICE's `optInPartners` is preserved as data, not interpreted as consent
 for any particular downstream use.
+
+`orders-list` (and the New Order trigger) returns the buyer in `fan` and each purchased ticket
+in `tickets`. A ticket's `code` is its barcode; `ticketType` identifies what was purchased, and
+`holder` is the current ticket holder, who may differ from the buyer. Order and ticket financials
+include `fullPrice`, `commission`, `diceCommission`, `total`, and `fees { category promoter dice }`.
+Orders also include `promoCode`, `promoName`, `promoDiscount`, and `promoType`. Amounts stay in
+integer cents, and free orders may have zero amounts. DICE nulls are preserved.
 
 ## Ticket types and sales
 
@@ -99,7 +106,7 @@ an event URL or assume it is the same as another DICE event identifier.
 
 Money remains in **integer cents**, as the API returns it. Nullable fields remain null. The app
 does not convert amounts to floating point or flatten nested ticket/holder objects; fields added
-through **Extra fields** come back nested the same way, inside each row.
+through **Fields to include** come back nested the same way, inside each row.
 
 ## Filters
 
@@ -109,7 +116,7 @@ verified 2026-12-04). Less common ones sit under **Additional parameters**.
 | Action | Filters |
 | --- | --- |
 | `events-list` | Starts on or after / before, State (any of), Updated on or after; advanced: ends, on sale and off sale on or after / before, Record IDs |
-| `orders-list` | Event ID, Purchased on or after / before; advanced: Record IDs |
+| `orders-list` | Event IDs (array), Purchased on or after / before; advanced: single Event ID, Record IDs |
 | `tickets-list` | Event ID, Ticket type ID; advanced: Claim allowed, Fan phone number, Fan secure token, Record IDs |
 | `extras-list` | Event ID, Product ID; advanced: Separate access barcode, Record IDs |
 | `returns-list` | Event ID, Returned on or after / before; advanced: Record IDs |
@@ -121,6 +128,23 @@ overlap. ID filters take one ID or several separated by commas; several become a
 Yes/no filters are a select, so they can also be left empty for either. Each set filter merges
 into Additional filters per operator: a date range there plus a visual "on or after" combine, but
 setting the same operator twice is refused rather than one silently winning.
+
+For **List orders**, Event IDs and both purchase-date boundaries are optional and can be used
+together or independently. Map an array of DICE GraphQL event IDs into **Event IDs**, or add IDs
+as individual entries. For example, action parameters can include:
+
+```json
+{
+  "eventIds": ["RXZlbnQ6NjY5MTk0", "RXZlbnQ6Njc5OTk1"],
+  "purchasedAfter": "2026-12-05T00:00:00Z",
+  "purchasedBefore": "2026-12-07T00:00:00Z"
+}
+```
+
+This combines any matching event ID with an inclusive purchase start and exclusive purchase end.
+Omitted date boundaries are unbounded; an omitted or empty event ID array means all visible events.
+These filters run in DICE, before pagination. The existing `eventId` parameter remains available
+under Additional parameters for saved workflows; do not combine it with `eventIds`.
 
 All filters were run live on 2026-12-04. Two DICE quirks: an ID filter given an ID DICE does not
 know (a typo, or an ID from another resource) fails with HTTP 500 instead of returning nothing, and
@@ -152,23 +176,32 @@ The raw response is returned as `data`. When the document still returns the acti
 connection (`viewer.events` above, with `edges` and `pageInfo`), the usual `rows`, `page` and
 counts come back too; otherwise only `data` does, and no empty `rows` is invented. For
 `event-get`, `event` is returned when `node` is an Event. Override cannot be combined with
-**Extra fields** or **Custom fields**. It runs queries only: a mutation or subscription is refused, use the native GraphQL
+**Fields to include** or **Custom fields**. It runs queries only: a mutation or subscription is refused, use the native GraphQL
 action for those. Unlike Custom fields, an override is not checked against the app's schema, so DICE
 judges it, and its GraphQL errors are reported only as a count, like every DICE error here.
 
 ## Choosing fields
 
-Every list action, `event-get` and the three triggers can return more fields. Each record always comes back with the action's default fields (listed under the picker). To get
-more, add them in **Extra fields**: a list of plain-language choices such as *Images (flyer) ›
-URL*, *Venues (location) › City* or *Buyer › Email*. Each related record also has an *all fields*
-choice, e.g. *Venues (location) › all fields*. The choices cover the record's own fields, every
-field of its related records, and small records one level further (an order's *Tickets › Seat ›
-Name*). They come back nested inside each row, like the defaults. `genre-types-list` has no picker:
-its only other field is a paginated list.
+Every list action, `event-get` and the three triggers have a searchable **Fields to include**
+picker. Open it to choose plain-language paths such as *Buyer › Email*, *Tickets › Barcode*,
+*Tickets › Ticket type › Name*, or *Venues (location) › City*. Default fields are included in the
+choices too, so you can select them individually. Related records have an *all basic fields*
+choice for their scalar fields. Selected details come back nested inside each row.
 
-For anything the list does not offer, open **Additional parameters** and write
-**Custom fields (GraphQL)**, the GraphQL way: nest with `{ }` to go deeper. Both can be used
-together; they are merged with the defaults.
+When the editor loads the picker, the app queries DICE's GraphQL introspection schema using the
+selected connection. Field names, types, descriptions and relationships come from DICE; the
+request reads metadata rather than event or customer records. Options are cached for the editor
+session. If introspection is disabled, unavailable, or incomplete, the app uses the bundled
+schema from `lib/schema.ts`, marks the option descriptions accordingly, and logs a warning.
+Introspection describes fields; it does not prove that the token can access their data.
+
+The picker walks up to four path components, avoids relationship cycles, and lists at most
+2,000 choices. Connections and fields requiring arguments use **Custom fields (GraphQL)** under
+**Additional parameters**. The picker and custom selections can be used together.
+
+Leave the picker empty to keep the action's default fields. On list actions and Get event,
+turn on **Only selected fields** to return exactly your selection. When off, your selection is
+added to the defaults. Triggers retain their defaults for record IDs and timestamps.
 
 | Action | Example **Custom fields** |
 | --- | --- |
@@ -182,25 +215,23 @@ together; they are merged with the defaults.
 
 The flyer is in `images`: one entry per format (`SQUARE`, `LANDSCAPE`, `PORTRAIT`, `BRAND`), each
 with a CDN `url`. The location is in `venues`, which is a list; DICE has no separate location type.
-In workflow JSON, Extra fields is a list of paths: `"fields": ["images.*", "venues.city"]`
+In workflow JSON, Fields to include is a list of paths: `"fields": ["images.*", "venues.city"]`
 (`fields` written as GraphQL text, the 0.4.0 form, is still accepted).
 
 In Custom fields, nested paginated lists take literal arguments, e.g. on an event
 `tickets(first: 10) { totalCount edges { node { id holder { email } } } }` or
 `extras(first: 10, where: { productId: { eq: "…" } }) { totalCount }`.
 
-Both are checked field by field against the DICE schema (in `lib/schema.ts`, transcribed
-from the partner docs on 2026-12-04) before anything is sent. An unknown field fails with the list
-of fields that type does have. Variables (`$`), aliases, fragments and directives are refused, and
-the document is printed from the checked selection, never copied from the input. Selections are
-limited to 8 levels and 400 fields.
+Selections are parsed and checked field by field before the record query is sent. Known
+selections use the bundled schema without an extra metadata request. Newly discovered fields
+and wildcard selections reload the live schema at execution; wildcards expand from that schema
+when available. If discovery is unavailable, known wildcard selections use the bundled schema,
+and unknown fields fail rather than being sent unchecked. No schema is shared across connections.
+Variables (`$`), aliases, fragments and directives are refused; the record query is printed from
+the checked selection. Selections are limited to 8 levels and 400 fields.
 
-Turn on **Only these fields** (advanced, not on triggers) to return only what you chose, for
-example when the token cannot read a restricted default field such as an event's `name` or
-`startDatetime`: selecting a field the token cannot read fails the whole request. Triggers always
-keep their defaults, because de-duplication needs the record's id and timestamp.
-
-If DICE adds a field the app's schema does not list yet, use the native GraphQL action for it.
+**Only selected fields** also allows a token to omit restricted defaults such as event `name`
+or `startDatetime`. Selecting a field the token cannot read fails the request.
 
 Verified live on 2026-12-04 against a real partner token: every field in the schema, two levels
 deep, on events, orders, tickets and extras, plus genres through `genre-types-list`. DICE itself
@@ -271,7 +302,7 @@ Run `npm test` with Node 24, or `deno task test`. Also run `deno task check`, `d
 This release does not create events, sell tickets, issue refunds, check fans in, or register
 webhooks. No such operations are documented in the supplied Ticket Holders API. It does not expose
 visual sorting or promise arbitrary SQL-style filters: the API defines its own filter inputs and
-cursor order. Other documented nested fields can be selected with **Extra fields**, **Custom
+cursor order. Other documented nested fields can be selected with **Fields to include**, **Custom
 fields** or native GraphQL.
 
 `assets/icon.svg` is the verbatim
