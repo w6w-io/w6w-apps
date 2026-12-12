@@ -103,3 +103,41 @@ test("retry: false sends once; other 5xx and 429 are never retried", async () =>
     assert.equal(calls.length, 1);
   }
 });
+
+test("a validation error names the input and clears the connection, without echoing the value", async () => {
+  const bad = "2026-12-11T00:00:000Z";
+  for (
+    const message of [
+      `Argument "where" has invalid value $where.\nIn field "purchasedAt": In field "gte": Expected type "DateTime", found "${bad}".`,
+      `Variable "$where" got invalid value "${bad}" at "where.purchasedAt.gte"; Expected type "DateTime".`,
+    ]
+  ) {
+    const { ctx } = mockCtx([{ body: { errors: [{ message, locations: [{ line: 1 }] }] } }]);
+    await assert.rejects(() => query(ctx, "{ viewer { id } }"), (error: Error) => {
+      assert.match(error.message, /rejected the request as invalid/);
+      assert.match(error.message, /where\.purchasedAt\.gte \(expected DateTime\)/);
+      assert.match(error.message, /connection is not the problem/);
+      assert.doesNotMatch(error.message, /token permissions/);
+      assert.equal(error.message.includes(bad), false);
+      return true;
+    });
+  }
+});
+
+test("a field error names the response path and mentions access, not the connection", async () => {
+  const { ctx } = mockCtx([{
+    body: {
+      data: { viewer: null },
+      errors: [{
+        message: "x@example.com forbidden",
+        path: ["viewer", "orders", "edges", 0, "node", "fan"],
+      }],
+    },
+  }]);
+  await assert.rejects(() => query(ctx, "{ viewer { id } }"), (error: Error) => {
+    assert.match(error.message, /could not return viewer\.orders\.edges\.0\.node\.fan/);
+    assert.match(error.message, /token was accepted/);
+    assert.equal(error.message.includes("x@example.com"), false);
+    return true;
+  });
+});

@@ -204,3 +204,29 @@ test("override: refuses mutations, Fields alongside, and non-strings before any 
   }, ok.ctx);
   assert.equal(ok.calls.length, 1);
 });
+
+test("filters: a malformed date fails before any request, naming the field and the value", async () => {
+  for (const bad of ["2026-12-11T00:00:000Z", "2026-02-30", "2026-12-11T24:00:00Z", "yesterday"]) {
+    const { ctx, calls } = mockCtx([{ body: { data: { viewer: { orders: connection } } } }]);
+    await assert.rejects(
+      async () => await (ordersList as ActionDefinition).execute({ purchasedAfter: bad }, ctx),
+      (error: Error) => {
+        assert.match(error.message, /^Purchased on or after is not a valid date and time/);
+        assert.equal(error.message.includes(bad), true);
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0);
+  }
+  for (
+    const good of [
+      "2026-12-11",
+      "2026-12-11T00:00:00Z",
+      "2026-12-11T00:00:00.000Z",
+      "2026-12-11T09:30+02:00",
+    ]
+  ) {
+    const body = await sent(ordersList as ActionDefinition, "orders", { purchasedAfter: good });
+    assert.deepEqual(body.variables.where, { purchasedAt: { gte: good } });
+  }
+});
