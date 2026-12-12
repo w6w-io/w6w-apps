@@ -10,6 +10,8 @@ import sheetRead from "./actions/sheet-read.ts";
 import sheetAppend from "./actions/sheet-append.ts";
 import sheetUpdate from "./actions/sheet-update.ts";
 import sheetAppendOrUpdate from "./actions/sheet-append-or-update.ts";
+import sheetAddRows from "./actions/sheet-add-rows.ts";
+import sheetUpdateRows from "./actions/sheet-update-rows.ts";
 import sheetClear from "./actions/sheet-clear.ts";
 import sheetDeleteRows from "./actions/sheet-delete-rows.ts";
 import sheetDeleteColumns from "./actions/sheet-delete-columns.ts";
@@ -28,9 +30,11 @@ export default {
     sheetCreate,
     sheetDelete,
     sheetRead,
+    sheetAddRows,
+    sheetUpdateRows,
+    sheetAppendOrUpdate,
     sheetAppend,
     sheetUpdate,
-    sheetAppendOrUpdate,
     sheetClear,
     sheetDeleteRows,
     sheetDeleteColumns,

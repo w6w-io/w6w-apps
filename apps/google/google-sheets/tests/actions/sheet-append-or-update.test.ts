@@ -10,17 +10,9 @@ import action, {
 test("sheet-append-or-update: updates matched rows and appends the rest", async () => {
   const { ctx, calls } = mockCtx([
     // 1. GET whole sheet — headers + two existing rows.
-    {
-      body: {
-        values: [
-          ["id", "name"],
-          ["1", "Alice"],
-          ["2", "Bob"],
-        ],
-      },
-    },
-    // 2. PUT for the update on the matched `id=2` row.
-    { body: { updatedRange: "Sheet1!A3" } },
+    { body: { values: [["id", "name", "note"], ["1", "Alice", "a"], ["2", "Bob", "b"]] } },
+    // 2. One batchUpdate for every updated cell.
+    { body: { totalUpdatedCells: 1 } },
     // 3. Final append for the new `id=3` row.
     { body: { updates: { updatedRows: 1 } } },
   ]);
@@ -30,31 +22,50 @@ test("sheet-append-or-update: updates matched rows and appends the rest", async 
     sheetName: "Sheet1",
     columnToMatchOn: "id",
     rows: [
-      { id: "2", name: "Robert" }, // exists → update
-      { id: "3", name: "Carol" }, // new → append
+      { id: "2", name: "Robert" }, // exists → update name only; note keeps "b"
+      { id: 3, name: "Carol" }, // new → append
     ],
-  }, ctx) as { updatedCount: number; appendedCount: number };
+  }, ctx) as { updatedCount: number; appendedCount: number; updatedRowNumbers: number[] };
 
-  // Read call.
   assertEquals(new URL(calls[0].url).pathname, "/v4/spreadsheets/ss-1/values/Sheet1");
-  // Update call.
-  assertEquals(new URL(calls[1].url).pathname, "/v4/spreadsheets/ss-1/values/Sheet1!A3");
-  assertEquals(calls[1].method, "PUT");
-  const updateBody = JSON.parse(calls[1].body!);
-  assertEquals(updateBody.values, [["2", "Robert"]]);
-  // Append call.
+  assertEquals(calls[1].method, "POST");
+  assertEquals(new URL(calls[1].url).pathname, "/v4/spreadsheets/ss-1/values:batchUpdate");
+  assertEquals(JSON.parse(calls[1].body!), {
+    valueInputOption: "USER_ENTERED",
+    data: [{ range: "Sheet1!B3", values: [["Robert"]] }],
+  });
   assertEquals(new URL(calls[2].url).pathname, "/v4/spreadsheets/ss-1/values/Sheet1!A%3AA:append");
-  const appendBody = JSON.parse(calls[2].body!);
-  assertEquals(appendBody.values, [["3", "Carol"]]);
+  assertEquals(JSON.parse(calls[2].body!).values, [[3, "Carol", ""]]);
   assertEquals(result.updatedCount, 1);
   assertEquals(result.appendedCount, 1);
+  assertEquals(result.updatedRowNumbers, [3]);
+});
+
+test("sheet-append-or-update: every row with the match value is updated; numbers match text", async () => {
+  const { ctx, calls } = mockCtx([
+    { body: { values: [["id", "status"], ["7", "new"], ["8", "new"], ["7", "new"]] } },
+    { body: {} },
+  ]);
+  const result = await action.execute({
+    spreadsheetId: "ss-1",
+    sheetName: "My Sheet",
+    columnToMatchOn: "id",
+    rows: [{ id: 7, status: "done" }],
+  }, ctx) as { updatedCount: number; appendedCount: number };
+  assertEquals(new URL(calls[0].url).pathname, "/v4/spreadsheets/ss-1/values/'My%20Sheet'");
+  assertEquals(JSON.parse(calls[1].body!).data, [
+    { range: "'My Sheet'!B2", values: [["done"]] },
+    { range: "'My Sheet'!B4", values: [["done"]] },
+  ]);
+  assertEquals(result.updatedCount, 2);
+  assertEquals(result.appendedCount, 0);
 });
 
 test("sheet-append-or-update: a column letter or a loosely-typed header finds the match column", async () => {
   for (const column of ["B", "b", " Email "]) {
     const { ctx, calls } = mockCtx([
       { body: { values: [["name", "email"], ["Alice", "a@x.io"]] } },
-      { body: { updatedRange: "Sheet1!A2" } },
+      { body: {} },
     ]);
     const result = await action.execute({
       spreadsheetId: "ss-1",
@@ -64,7 +75,7 @@ test("sheet-append-or-update: a column letter or a loosely-typed header finds th
     }, ctx) as { updatedCount: number; appendedCount: number };
     assertEquals(result.updatedCount, 1, `column ${JSON.stringify(column)}`);
     assertEquals(result.appendedCount, 0);
-    assertEquals(JSON.parse(calls[1].body!).values, [["Alicia", "a@x.io"]]);
+    assertEquals(JSON.parse(calls[1].body!).data, [{ range: "Sheet1!A2", values: [["Alicia"]] }]);
   }
 });
 
@@ -149,7 +160,7 @@ test("sheet-append-or-update: extraFields=ignore keeps the header row and drops 
 test("sheet-append-or-update: keys match headers ignoring case and spaces; no blank-key update", async () => {
   const { ctx, calls } = mockCtx([
     { body: { values: [["Email", "Name"], ["", "blank-key row"], ["b@x.io", "B"]] } },
-    { body: { updatedRange: "Sheet1!A3" } },
+    { body: {} },
   ]);
   const result = await action.execute({
     spreadsheetId: "ss-1",
@@ -158,8 +169,7 @@ test("sheet-append-or-update: keys match headers ignoring case and spaces; no bl
     rows: [{ " email ": "b@x.io", name: "Bee" }],
   }, ctx) as { updatedCount: number };
   assertEquals(result.updatedCount, 1);
-  assertEquals(new URL(calls[1].url).pathname, "/v4/spreadsheets/ss-1/values/Sheet1!A3");
-  assertEquals(JSON.parse(calls[1].body!).values, [["b@x.io", "Bee"]]);
+  assertEquals(JSON.parse(calls[1].body!).data, [{ range: "Sheet1!B3", values: [["Bee"]] }]);
 });
 
 test("normalizeRows: objects, one object, JSON strings; a non-object row is refused", () => {
@@ -180,7 +190,7 @@ test("normalizeRows: objects, one object, JSON strings; a non-object row is refu
     true,
   );
   assertEquals(refused([{}]), "Row 1 is an empty object: it has no fields to write.");
-  assertEquals(refused([]), "Rows is empty: there is nothing to append or update.");
+  assertEquals(refused([]), "Rows is empty: there is nothing to write.");
 });
 
 test("columnLetter: 0 → A, 25 → Z, 26 → AA, 701 → ZZ", () => {

@@ -4,11 +4,30 @@ Read and write Google Sheets: manage spreadsheets, sheets, rows and cells.
 
 - **Categories** — spreadsheets, productivity
 - **Auth methods** — oauth2, service-account
-- **Actions** — 12
+- **Actions** — 14
 - **Triggers** — 4 (poll)
 - **Egress allowlist** — `sheets.googleapis.com`, `www.googleapis.com`
 - **Website** — https://sheets.google.com
 - **API docs** — https://developers.google.com/workspace/sheets
+
+## Rows by header
+
+Most workflows think in rows keyed by column header, not in grids, so the row actions do too. The
+header row is row 1 unless **Header Row** says otherwise; headers match ignoring case and
+surrounding spaces, or by column letter.
+
+| Action | What it does |
+| --- | --- |
+| **Read Rows** | Returns `rows` (one object per row, keyed by header), `columns`, `rowNumbers` and Google's raw `values`. **Only rows where** `{ "id": "42" }` keeps matching rows. `{ columns, rows }` is a CSV table, so the output maps straight into a CSV step. |
+| **Add Rows by Header** | Appends objects such as `{ "name": "Ana", "email": "ana@x.io" }`; each value lands under its header and missing headers stay blank. |
+| **Update Rows by Column** | Finds every row whose **Column to match on** (e.g. `id`) has the row's value and writes only the headers it names, so `{ "id": 42, "status": "done" }` changes one cell. Unmatched rows are listed in `notFound`, or fail the step before anything is written. Never appends. |
+| **Append or Update Row** | The same match, but a row matching nothing is appended (an upsert). |
+
+A field that is not a header yet is added as a new column unless **Fields with no column** is
+*Ignore*. Updates write single cells in one `values:batchUpdate`, so formulas and values in the
+other columns are not touched. Match values compare as trimmed text, so the number `42` matches a
+cell showing `42`. **Append Values (grid)** and **Update Range (grid)** remain for raw
+rows × columns arrays.
 
 ## Triggers
 

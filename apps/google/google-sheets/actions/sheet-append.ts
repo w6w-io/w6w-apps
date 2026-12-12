@@ -22,8 +22,9 @@ const sheetAppend: ActionDefinition<Input> = {
   key: "sheet-append",
   type: "perform",
   resource: "sheet",
-  title: "Append Row",
-  description: "Append rows of values to a sheet.",
+  title: "Append Values (grid)",
+  description:
+    "Append rows given as a rows × columns array. To append objects keyed by header, use Add Rows by Header.",
   idempotent: false,
   params: [
     SPREADSHEET_ID,

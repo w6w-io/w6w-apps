@@ -2,6 +2,7 @@ import type { HookContext, OutputField, ParamDefinition, TriggerDefinition } fro
 import sheetRead from "../actions/sheet-read.ts";
 import { pollSnapshot } from "../../_shared/poll/mod.ts";
 import { SPREADSHEET_ID } from "./params.ts";
+import { blank, type Cell, columnLetter, headerNames } from "./table.ts";
 
 /**
  * Google Sheets row triggers (rfcs/trigger.md, poll form).
@@ -58,32 +59,6 @@ const OUTPUT: OutputField[] = [
   { key: "key", type: "string", label: "Key" },
   { key: "values", type: "object", label: "Values" },
 ];
-
-type Cell = unknown;
-
-function blank(c: Cell): boolean {
-  return c === undefined || c === null || c === "";
-}
-
-/** Header names, made unique and non-empty (blank → column letter, repeat → `name_2`). */
-function headerNames(row: Cell[]): string[] {
-  const seen = new Set<string>();
-  return row.map((cell, i) => {
-    const base = blank(cell) ? columnLetter(i) : String(cell);
-    let name = base;
-    for (let n = 2; seen.has(name); n++) name = `${base}_${n}`;
-    seen.add(name);
-    return name;
-  });
-}
-
-function columnLetter(i: number): string {
-  let s = "";
-  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) {
-    s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
-  }
-  return s;
-}
 
 /** Turn the sheet's `values` grid into keyed rows (exported for tests). */
 export function toRows(

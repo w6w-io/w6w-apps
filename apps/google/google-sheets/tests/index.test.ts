@@ -5,7 +5,7 @@ import app from "../index.ts";
 test("index: declares two auth methods and the expected action/health-check counts", () => {
   assertEquals(app.auth?.length, 2);
   assertEquals(app.auth?.map((a) => a.key), ["oauth2", "service-account"]);
-  assertEquals(app.actions.length, 12);
+  assertEquals(app.actions.length, 14);
   assertEquals(app.healthChecks?.length, 2);
 });
 
