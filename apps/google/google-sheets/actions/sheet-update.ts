@@ -19,8 +19,9 @@ const sheetUpdate: ActionDefinition<Input> = {
   key: "sheet-update",
   type: "perform",
   resource: "sheet",
-  title: "Update Rows",
-  description: "Overwrite the values in a range.",
+  title: "Update Range (grid)",
+  description:
+    "Overwrite a range with a rows × columns array. To change rows found by a column value, use Update Rows by Column.",
   idempotent: true,
   params: [
     SPREADSHEET_ID,

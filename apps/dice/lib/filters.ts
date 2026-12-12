@@ -28,6 +28,25 @@ function ids(value: unknown, key: string): Record<string, unknown> {
   return list.length === 1 ? { eq: list[0] } : { in: [...new Set(list)] };
 }
 
+const ISO_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+/** An ISO 8601 date or date-time, checked here so a typo is named before DICE sees it. */
+export function isoDateTime(value: unknown, key: string, label = key): string {
+  const s = text(value, key);
+  const m = ISO_DATE_TIME.exec(s);
+  const [y, mo, d, h, mi, sec] = (m ?? []).slice(1).map((v) => v === undefined ? 0 : Number(v));
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  const valid = m && day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 &&
+    day.getUTCDate() === d && h <= 23 && mi <= 59 && sec <= 59;
+  if (!valid) {
+    throw new Error(
+      `${label} is not a valid date and time: "${s}". Use ISO 8601, such as 2026-12-11T00:00:00Z.`,
+    );
+  }
+  return s;
+}
+
 export function dateFilter(
   key: string,
   field: string,
@@ -44,7 +63,7 @@ export function dateFilter(
       type: "datetime",
       ...(advanced ? { advanced } : {}),
     },
-    build: (value) => ({ [operator]: text(value, key) }),
+    build: (value) => ({ [operator]: isoDateTime(value, key, label) }),
   };
 }
 
