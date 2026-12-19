@@ -1,5 +1,6 @@
 import type { AppDefinition } from "@w6w/types";
 import apiKey from "./auth/api-key.ts";
+import apiKeySecret from "./auth/api-key-secret.ts";
 import sendSms from "./actions/send-sms.ts";
 import makeCall from "./actions/make-call.ts";
 import service from "./health/service.ts";
@@ -12,7 +13,7 @@ import anyEvent from "./triggers/any-event.ts";
 
 export default {
   actions: [sendSms, makeCall],
-  auth: [apiKey],
+  auth: [apiKey, apiKeySecret],
   triggers: [incomingMessage, messageStatus, callStatus, callSummaryComplete, anyEvent],
   healthChecks: [service, quota],
 } satisfies AppDefinition;

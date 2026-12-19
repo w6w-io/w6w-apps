@@ -10,8 +10,11 @@ import { API_BASE } from "../lib/client.ts";
 const apiKey: AuthDefinition = {
   key: "api-key",
   type: "basic",
-  displayName: "API Key",
-  description: "Authenticate with your Twilio Account SID and Auth Token.",
+  // The key stays `api-key` so existing connections keep working; what it takes is the Auth Token.
+  displayName: "Auth Token",
+  description:
+    "Authenticate with your Twilio Account SID and Auth Token (full account access). " +
+    "To limit what the connection can do, use an API key instead.",
   fields: [
     {
       key: "accountSid",

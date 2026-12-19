@@ -3,12 +3,25 @@
 Send SMS/MMS/WhatsApp messages and make phone calls via Twilio.
 
 - **Categories** — communication
-- **Auth methods** — api-key
+- **Auth methods** — api-key (Auth Token), api-key-secret (API Key SID + secret)
 - **Actions** — 2
 - **Triggers** — 5 (webhook)
 - **Egress allowlist** — `api.twilio.com`
 - **Website** — https://www.twilio.com
 - **API docs** — https://www.twilio.com/docs/usage/api
+
+## Connect
+
+Pick one of two auth methods:
+
+- **API Key (SID + secret)** (recommended by Twilio): Account SID, plus a Standard or Restricted
+  API key's SID (`SK…`) and secret from Console → API keys & tokens → API keys. A Restricted key
+  can be limited to what your workflows need (for Send SMS, the Messaging permissions) and revoked
+  on its own.
+- **Auth Token**: Account SID and the account's Auth Token. It grants full access to the account.
+
+The webhook triggers still need the **Auth Token** in their own `authToken` param: Twilio signs
+every webhook with it, whichever method the connection uses.
 
 ## Triggers
 
@@ -59,14 +72,16 @@ poll.
 This is what the Auth `test` hook does — the app's own health check, and the only one of
 the three it performs itself.
 
-The single auth method probes:
+Both auth methods probe:
 
 ```
 GET /2010-04-01/Accounts/{accountSid}.json
 ```
 
 The account record. Confirms both that the credentials are live and that the SID they
-are paired with actually exists.
+are paired with actually exists. With **API Key (SID + secret)** a Restricted key may not be
+allowed to read that record: Twilio answers 401 when the key itself is rejected and 403 when a
+valid key lacks the permission, so a 403 still passes the test.
 
 Nothing in this app calls that endpoint: it is out-of-band context for whoever is
 diagnosing a failure, and the host it lives on is not in `w6w.network.allow`, so an
@@ -87,6 +102,7 @@ The three questions above map onto declared checks like this:
 | `service` | service | app | none | degraded | 60s | `health/service.ts` |
 | `quota` | quota | connection | signed | informational | — | _declared absent_ |
 | `auth:api-key` | credential | connection | signed | fatal | — | derived from the `api-key` auth method's `test` hook |
+| `auth:api-key-secret` | credential | connection | signed | fatal | — | derived from the `api-key-secret` auth method's `test` hook |
 
 The host `status.twilio.com` (for `service`) is reachable **only inside that hook's worker** — not from any action, and not from the other
 checks. The spec allows the widening precisely because the check is unsigned; pairing an
