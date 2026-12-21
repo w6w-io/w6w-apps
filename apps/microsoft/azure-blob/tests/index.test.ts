@@ -9,8 +9,8 @@ const manifest = JSON.parse(
   w6w: { id: string; network: { allow: string[] }; categories: string[] };
 };
 
-test("index: exports 14 actions with unique kebab-case keys and valid types", () => {
-  assertEquals(app.actions.length, 14);
+test("index: exports 16 actions with unique kebab-case keys and valid types", () => {
+  assertEquals(app.actions.length, 16);
   const keys = app.actions.map((a) => a.key);
   assertEquals(new Set(keys).size, keys.length, "duplicate action key");
   for (const a of app.actions) {

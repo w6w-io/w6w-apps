@@ -5,7 +5,7 @@ import { owner, repository } from "../lib/params.ts";
 interface Input {
   owner: string;
   repository: string;
-  filePath: string;
+  filePath?: string;
   ref?: string;
 }
 
@@ -18,7 +18,8 @@ const fileGet: ActionDefinition<Input> = {
   type: "read",
   resource: "file",
   title: "Get File",
-  description: "Read a file's contents and its blob SHA. Content comes back base64-encoded.",
+  description:
+    "Read a file's contents and its blob SHA. Content comes back base64-encoded.",
   params: [
     owner,
     repository,
@@ -26,7 +27,7 @@ const fileGet: ActionDefinition<Input> = {
       key: "filePath",
       label: "Path",
       type: "string",
-      required: true,
+      default: "",
       hint: "Path within the repository, e.g. `src/index.ts`.",
     },
     {
@@ -38,7 +39,11 @@ const fileGet: ActionDefinition<Input> = {
   ],
   output: [
     { key: "path", type: "string", label: "Path" },
-    { key: "sha", type: "string", label: "Blob SHA (needed to update or delete)" },
+    {
+      key: "sha",
+      type: "string",
+      label: "Blob SHA (needed to update or delete)",
+    },
     { key: "size", type: "number", label: "Size (bytes)" },
     { key: "content", type: "string", label: "Base64 content" },
     { key: "encoding", type: "string", label: "Encoding" },
@@ -46,7 +51,9 @@ const fileGet: ActionDefinition<Input> = {
 
   execute(input, ctx) {
     return new GitHubClient(ctx).request(
-      `/repos/${repoPath(input.owner, input.repository)}/contents/${contentsPath(input.filePath)}`,
+      `/repos/${repoPath(input.owner, input.repository)}/contents/${
+        contentsPath(input.filePath ?? "")
+      }`,
       { query: { ref: unset(input.ref) } },
     );
   },

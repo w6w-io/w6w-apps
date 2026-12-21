@@ -10,6 +10,8 @@
  * possible.
  */
 import type { AppDefinition } from "@w6w/types";
+import storageList from "./actions/storage-list.ts";
+import storageGet from "./actions/storage-get.ts";
 
 import sharedKey from "./auth/shared-key.ts";
 
@@ -35,6 +37,8 @@ import blobDeleted from "./triggers/blob-deleted.ts";
 
 const app: AppDefinition = {
   actions: [
+    storageList,
+    storageGet,
     containerList,
     containerGet,
     containerCreate,
@@ -51,6 +55,28 @@ const app: AppDefinition = {
     blobLease,
   ],
   triggers: [blobCreated, blobDeleted],
+  interfaces: [{
+    interfaceId: "blob-store@1",
+    methods: {
+      list: {
+        uses: { action: "storage-list" },
+        with: {
+          container: { $: "inputs.repository" },
+          path: { $: "inputs.path" },
+          cursor: { $: "inputs.cursor" },
+          limit: { $: "inputs.limit" },
+        },
+      },
+      get: {
+        uses: { action: "storage-get" },
+        with: {
+          container: { $: "inputs.repository" },
+          path: { $: "inputs.path" },
+          maxBytes: { $: "inputs.maxBytes" },
+        },
+      },
+    },
+  }],
   auth: [sharedKey],
   healthChecks: [service, account],
 };

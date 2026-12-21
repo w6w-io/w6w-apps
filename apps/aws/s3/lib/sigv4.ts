@@ -46,7 +46,7 @@ export interface SignableRequestLike {
   url: string;
   method: string;
   headers: Record<string, string>;
-  body?: string | null;
+  body?: string | Uint8Array | null;
 }
 
 /** SigV4's fixed algorithm identifier — exported so `auth/aws-iam.ts` can build the final header value itself (see `computeSigV4`'s docstring for why that assembly doesn't happen here). */
@@ -56,11 +56,15 @@ const TERMINATOR = "aws4_request";
 // --- low-level crypto --------------------------------------------------
 
 function toHex(buf: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(buf)).map((b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
+async function sha256Hex(input: string | Uint8Array): Promise<string> {
+  const bytes = typeof input === "string"
+    ? new TextEncoder().encode(input)
+    : new Uint8Array(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return toHex(digest);
 }
@@ -73,7 +77,11 @@ async function hmac(keyBytes: Uint8Array, data: string): Promise<Uint8Array> {
     false,
     ["sign"],
   );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(data),
+  );
   return new Uint8Array(sig);
 }
 
@@ -92,7 +100,10 @@ async function deriveSigningKey(
   region: string,
   service: string,
 ): Promise<Uint8Array> {
-  const kDate = await hmac(new TextEncoder().encode("AWS4" + secretAccessKey), dateStamp);
+  const kDate = await hmac(
+    new TextEncoder().encode("AWS4" + secretAccessKey),
+    dateStamp,
+  );
   const kRegion = await hmac(kDate, region);
   const kService = await hmac(kRegion, service);
   return hmac(kService, TERMINATOR);
@@ -152,16 +163,21 @@ export function canonicalUriPath(pathname: string): string {
 export function canonicalQueryString(search: string): string {
   const qs = search.startsWith("?") ? search.slice(1) : search;
   if (!qs) return "";
-  const pairs: [string, string][] = qs.split("&").filter(Boolean).map((pair) => {
-    const eq = pair.indexOf("=");
-    const rawKey = eq === -1 ? pair : pair.slice(0, eq);
-    const rawValue = eq === -1 ? "" : pair.slice(eq + 1);
-    return [
-      awsUriEncode(decodeURIComponent(rawKey.replace(/\+/g, " "))),
-      awsUriEncode(decodeURIComponent(rawValue.replace(/\+/g, " "))),
-    ];
-  });
-  pairs.sort(([ak, av], [bk, bv]) => (ak < bk ? -1 : ak > bk ? 1 : av < bv ? -1 : av > bv ? 1 : 0));
+  const pairs: [string, string][] = qs.split("&").filter(Boolean).map(
+    (pair) => {
+      const eq = pair.indexOf("=");
+      const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+      const rawValue = eq === -1 ? "" : pair.slice(eq + 1);
+      return [
+        awsUriEncode(decodeURIComponent(rawKey.replace(/\+/g, " "))),
+        awsUriEncode(decodeURIComponent(rawValue.replace(/\+/g, " "))),
+      ];
+    },
+  );
+  pairs.sort((
+    [ak, av],
+    [bk, bv],
+  ) => (ak < bk ? -1 : ak > bk ? 1 : av < bv ? -1 : av > bv ? 1 : 0));
   return pairs.map(([k, v]) => `${k}=${v}`).join("&");
 }
 
@@ -176,14 +192,18 @@ export interface CanonicalHeaders {
 }
 
 /** Build the sorted `name:value\n` block and the `;`-joined signed-header list. */
-export function canonicalizeHeaders(headers: Record<string, string>): CanonicalHeaders {
+export function canonicalizeHeaders(
+  headers: Record<string, string>,
+): CanonicalHeaders {
   const byName = new Map<string, string>();
   for (const [name, value] of Object.entries(headers)) {
     const lower = name.toLowerCase();
     const canonicalValue = canonicalizeHeaderValue(value);
     byName.set(
       lower,
-      byName.has(lower) ? `${byName.get(lower)},${canonicalValue}` : canonicalValue,
+      byName.has(lower)
+        ? `${byName.get(lower)},${canonicalValue}`
+        : canonicalValue,
     );
   }
   const names = [...byName.keys()].sort();
@@ -192,7 +212,9 @@ export function canonicalizeHeaders(headers: Record<string, string>): CanonicalH
 }
 
 /** `YYYYMMDDTHHMMSSZ`, the ISO 8601 basic format SigV4 requires for `x-amz-date`. */
-export function amzDateStamp(now: Date): { amzDate: string; dateStamp: string } {
+export function amzDateStamp(
+  now: Date,
+): { amzDate: string; dateStamp: string } {
   const iso = now.toISOString().replace(/[:-]|\.\d{3}/g, ""); // YYYYMMDDTHHMMSSZ
   return { amzDate: iso, dateStamp: iso.slice(0, 8) };
 }
@@ -225,11 +247,14 @@ export async function buildStringToSign(
   canonicalRequest: string,
 ): Promise<string> {
   const hashedCanonicalRequest = await sha256Hex(canonicalRequest);
-  return [ALGORITHM, amzDate, credentialScope, hashedCanonicalRequest].join("\n");
+  return [ALGORITHM, amzDate, credentialScope, hashedCanonicalRequest].join(
+    "\n",
+  );
 }
 
 /** SHA-256 hex digest of the empty string — the payload hash for a bodyless request. */
-export const EMPTY_BODY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+export const EMPTY_BODY_SHA256 =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 /** The literal S3 uses in place of a real payload hash for unsigned/streamed bodies. */
 export const UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD";
@@ -267,7 +292,9 @@ export async function computeSigV4(
   const { amzDate, dateStamp } = amzDateStamp(now);
 
   const existingHeaders: Record<string, string> = {};
-  for (const [k, v] of Object.entries(request.headers ?? {})) existingHeaders[k.toLowerCase()] = v;
+  for (const [k, v] of Object.entries(request.headers ?? {})) {
+    existingHeaders[k.toLowerCase()] = v;
+  }
 
   const payloadHashHex = existingHeaders["x-amz-content-sha256"] ??
     (request.body ? await sha256Hex(request.body) : EMPTY_BODY_SHA256);
@@ -278,7 +305,8 @@ export async function computeSigV4(
   // function reproduce AWS's generic (non-S3) published test vectors
   // byte-for-byte in `tests/lib/sigv4.test.ts`, while still always doing the
   // right thing for this app's actual `service: "s3"` traffic.
-  const mustSignContentHash = service === "s3" || "x-amz-content-sha256" in existingHeaders;
+  const mustSignContentHash = service === "s3" ||
+    "x-amz-content-sha256" in existingHeaders;
   const headers: Record<string, string> = {
     ...existingHeaders,
     host: url.host,
@@ -296,8 +324,13 @@ export async function computeSigV4(
     payloadHashHex,
   });
 
-  const credentialScope = `${dateStamp}/${credential.region}/${service}/${TERMINATOR}`;
-  const stringToSign = await buildStringToSign(amzDate, credentialScope, canonicalRequest);
+  const credentialScope =
+    `${dateStamp}/${credential.region}/${service}/${TERMINATOR}`;
+  const stringToSign = await buildStringToSign(
+    amzDate,
+    credentialScope,
+    canonicalRequest,
+  );
   const signingKey = await deriveSigningKey(
     credential.secretAccessKey,
     dateStamp,
