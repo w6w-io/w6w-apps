@@ -7,9 +7,9 @@ test("index: declares exactly one auth method, `aws-iam`", () => {
   assertEquals(app.auth?.[0].key, "aws-iam");
 });
 
-test("index: declares 9 actions with unique kebab-case keys", () => {
+test("index: declares 11 actions with unique kebab-case keys", () => {
   const keys = app.actions.map((a) => a.key);
-  assertEquals(keys.length, 9);
+  assertEquals(keys.length, 11);
   assertEquals(new Set(keys).size, keys.length, "action keys must be unique");
   for (const key of keys) {
     if (!/^[a-z]+(-[a-z]+)*$/.test(key)) throw new Error(`not kebab-case: ${key}`);
@@ -24,6 +24,8 @@ test("index: declares 9 actions with unique kebab-case keys", () => {
     "object-head",
     "object-list",
     "object-put",
+    "storage-get",
+    "storage-list",
   ]);
 });
 

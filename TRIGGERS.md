@@ -12,7 +12,7 @@ Shipped status is derived from code (`triggers/*.ts`), never stored here.
 
 ## Depth
 
-depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-parity misses n/a (report-only)
+depth: 682 apps, 2862 triggers, 1414 unaccounted list actions in 380 apps, n8n-parity misses n/a (report-only)
 
 | app | triggers | list actions | unaccounted |
 |---|---|---|---|
@@ -228,6 +228,7 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/firestore | 1 | 4 | 3 |
 | apps/folk | 1 | 4 | 3 |
 | apps/formstack-documents | 1 | 4 | 3 |
+| apps/gcs | 0 | 3 | 3 |
 | apps/google/google-contacts | 1 | 4 | 3 |
 | apps/google/google-vertex-ai | 0 | 3 | 3 |
 | apps/google/googlesearchconsole | 0 | 3 | 3 |
@@ -243,6 +244,7 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/lawmatics | 1 | 4 | 3 |
 | apps/learnworlds | 1 | 4 | 3 |
 | apps/marketo | 1 | 3 | 3 |
+| apps/microsoft/azure-blob | 2 | 3 | 3 |
 | apps/microsoft/excel | 2 | 4 | 3 |
 | apps/microsoft/onenote | 1 | 4 | 3 |
 | apps/mixpanel | 1 | 4 | 3 |
@@ -268,6 +270,7 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/zoho/zoho-creator | 1 | 5 | 3 |
 | apps/adyen | 4 | 2 | 2 |
 | apps/anthropic | 1 | 3 | 2 |
+| apps/aws/s3 | 1 | 3 | 2 |
 | apps/baserow | 1 | 3 | 2 |
 | apps/beehiiv | 1 | 3 | 2 |
 | apps/beeminder | 1 | 3 | 2 |
@@ -285,7 +288,6 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/encharge | 1 | 3 | 2 |
 | apps/freshworks/freshdesk | 2 | 3 | 2 |
 | apps/fullenrich | 0 | 2 | 2 |
-| apps/gcs | 0 | 2 | 2 |
 | apps/giphy | 0 | 2 | 2 |
 | apps/google/google-maps | 0 | 2 | 2 |
 | apps/gotify | 1 | 3 | 2 |
@@ -299,7 +301,6 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/mattermost | 1 | 2 | 2 |
 | apps/meta/facebook-custom-audiences | 0 | 2 | 2 |
 | apps/meta/facebook-messenger | 1 | 2 | 2 |
-| apps/microsoft/azure-blob | 2 | 2 | 2 |
 | apps/mindee | 0 | 2 | 2 |
 | apps/moneybird | 3 | 3 | 2 |
 | apps/moonclerk | 1 | 3 | 2 |
@@ -332,7 +333,6 @@ depth: 682 apps, 2862 triggers, 1411 unaccounted list actions in 380 apps, n8n-p
 | apps/apitemplateio | 1 | 2 | 1 |
 | apps/assemblyai | 1 | 2 | 1 |
 | apps/autotask | 2 | 1 | 1 |
-| apps/aws/s3 | 1 | 2 | 1 |
 | apps/bitly | 1 | 2 | 1 |
 | apps/boldsign | 1 | 2 | 1 |
 | apps/braintree | 1 | 2 | 1 |

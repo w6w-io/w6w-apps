@@ -9,6 +9,8 @@
  * signed by IAM Credentials rather than with a key this code ever holds.
  */
 import type { AppDefinition } from "@w6w/types";
+import storageList from "./actions/storage-list.ts";
+import storageGet from "./actions/storage-get.ts";
 
 import serviceAccount from "./auth/service-account.ts";
 
@@ -34,6 +36,8 @@ import objectSignedUrl from "./actions/object-signed-url.ts";
 
 const app: AppDefinition = {
   actions: [
+    storageList,
+    storageGet,
     bucketList,
     bucketGet,
     bucketCreate,
@@ -51,6 +55,28 @@ const app: AppDefinition = {
     objectRestore,
     objectSignedUrl,
   ],
+  interfaces: [{
+    interfaceId: "blob-store@1",
+    methods: {
+      list: {
+        uses: { action: "storage-list" },
+        with: {
+          bucket: { $: "inputs.repository" },
+          path: { $: "inputs.path" },
+          cursor: { $: "inputs.cursor" },
+          limit: { $: "inputs.limit" },
+        },
+      },
+      get: {
+        uses: { action: "storage-get" },
+        with: {
+          bucket: { $: "inputs.repository" },
+          path: { $: "inputs.path" },
+          maxBytes: { $: "inputs.maxBytes" },
+        },
+      },
+    },
+  }],
   auth: [serviceAccount],
   healthChecks: [service, quota],
 };
